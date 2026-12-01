@@ -90,3 +90,22 @@ def build_walk_graph(region: Region, dem_cache: Path | None = None) -> tuple[nx.
         share_grade_over_5pct=float((lengths[grades > 0.05]).sum() / lengths.sum()),
     )
     return G, stats
+
+
+def bike_factor(grade: float) -> float:
+    """平坦を 1 としたときの自転車の速さの倍率（上りで大きく落ち、下りは最大 1.3 倍）。"""
+    if grade >= 0:
+        return max(0.25, 1.0 - 8.0 * grade)
+    return min(1.3, 1.0 - 3.0 * grade)
+
+
+def add_bike_times(G: nx.MultiDiGraph, speed_m_per_min: float = 250.0) -> None:
+    """各辺に自転車での所要時間 bike_s [秒] を付ける（walk_s 付与後に呼ぶ）。階段は通れない。"""
+    v0 = speed_m_per_min / 60.0
+    for _, _, d in G.edges(data=True):
+        hw = d.get("highway")
+        hw = hw if isinstance(hw, list) else [hw]
+        if "steps" in hw:
+            d["bike_s"] = math.inf
+        else:
+            d["bike_s"] = float(d.get("length", 0.0)) / (v0 * bike_factor(d.get("grade", 0.0)))
