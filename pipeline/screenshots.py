@@ -19,7 +19,7 @@ from playwright.async_api import async_playwright
 from region import ROOT, load_region
 
 PHONE = {"width": 390, "height": 844}
-WIDE = {"width": 1280, "height": 860}
+WIDE = {"width": 1200, "height": 900}
 
 
 def serve(directory, port: int) -> http.server.ThreadingHTTPServer:
@@ -35,12 +35,12 @@ async def shoot(region_id: str, hub: str, out_dir, port: int) -> None:
         ("phone_bus_12", PHONE, {"mode": "bus", "hour": 12, "zoom": 12.3}, False),
         ("phone_latest", PHONE, {"mode": "latest", "zoom": 12.3}, False),
         ("phone_bike", PHONE, {"mode": "bike", "zoom": 11.6}, False),
-        ("map_walk", WIDE, {"mode": "walk", "zoom": 11.6}, True),
-        ("map_bus_12", WIDE, {"mode": "bus", "hour": 12, "zoom": 11.6}, True),
-        ("map_bus_21", WIDE, {"mode": "bus", "hour": 21, "zoom": 11.6}, True),
-        ("map_bus_22", WIDE, {"mode": "bus", "hour": 22, "zoom": 11.6}, True),
-        ("map_bike", WIDE, {"mode": "bike", "zoom": 11.6}, True),
-        ("map_latest", WIDE, {"mode": "latest", "zoom": 11.6}, True),
+        ("map_walk", WIDE, {"mode": "walk", "zoom": 12.5}, True),
+        ("map_bus_12", WIDE, {"mode": "bus", "hour": 12, "zoom": 12.5}, True),
+        ("map_bus_21", WIDE, {"mode": "bus", "hour": 21, "zoom": 12.5}, True),
+        ("map_bus_22", WIDE, {"mode": "bus", "hour": 22, "zoom": 12.5}, True),
+        ("map_bike", WIDE, {"mode": "bike", "zoom": 11.5}, True),
+        ("map_latest", WIDE, {"mode": "latest", "zoom": 12.5}, True),
     ]
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader"])
