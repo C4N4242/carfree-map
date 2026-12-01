@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>車なしで、どこまで行ける？</title>
+  <meta name="description" content="駅・バス停を起点に、徒歩・バス・自転車で行って帰ってこられる範囲と施設の数を地図で示します。">
+  <meta name="theme-color" content="#0f4c5c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>車なしで、どこまで行ける？</h1>
+    <span id="region-name" class="sub"></span>
+  </header>
+
+  <main>
+    <div id="map" role="region" aria-label="行ける範囲の地図"></div>
+
+    <section class="panel" aria-label="条件と結果">
+      <div class="row">
+        <label for="hub">起点</label>
+        <select id="hub"></select>
+        <button id="locate" type="button" title="現在地にいちばん近い起点を選ぶ">現在地から</button>
+      </div>
+
+      <div class="row" role="radiogroup" aria-label="移動手段" id="modes">
+        <button type="button" data-mode="walk">徒歩</button>
+        <button type="button" data-mode="bus" class="on">バス＋徒歩</button>
+        <button type="button" data-mode="bike">自転車</button>
+        <button type="button" data-mode="latest">帰りの最終</button>
+      </div>
+
+      <div class="row" id="time-row">
+        <label for="hour">出発</label>
+        <input id="hour" type="range" min="0" max="0" step="1" value="0">
+        <output id="hour-label" for="hour"></output>
+      </div>
+
+      <div id="legend" class="legend" aria-live="polite"></div>
+
+      <div class="result">
+        <p id="headline" class="headline" aria-live="polite"></p>
+        <ul id="counts" class="counts"></ul>
+        <details>
+          <summary>重み付けの設定（車なし生活スコア）</summary>
+          <p class="note">自分にとって大事な施設ほど重みを大きくします。スコア＝重み×施設数の合計。</p>
+          <ul id="weights" class="weights"></ul>
+        </details>
+      </div>
+
+      <p class="note" id="note"></p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+name: screenshots
+
+# アプリの画面とスライド用の地図画像を撮り、results/<地域id>/figures/ にコミットする。
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "地域id（regions/<id>.toml）"
+        required: true
+      hub:
+        description: "起点名（省略時は地域設定の先頭）"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: 画面を撮影
+        run: python pipeline/screenshots.py --region "${{ inputs.region }}" ${{ inputs.hub && format('--hub "{0}"', inputs.hub) || '' }}
+      - name: 結果をコミット
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "results/${{ inputs.region }}/figures"
+          git diff --cached --quiet || git commit -m "画像: ${{ inputs.region }} アプリと地図"
+          git pull --rebase
+          git push

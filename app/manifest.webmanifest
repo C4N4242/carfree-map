@@ -1,0 +1,16 @@
+{
+  "name": "車なしで、どこまで行ける？",
+  "short_name": "車なしマップ",
+  "description": "駅・バス停を起点に、徒歩・バス・自転車で行って帰ってこられる範囲と施設の数を地図で示します。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f4c5c",
+  "lang": "ja",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

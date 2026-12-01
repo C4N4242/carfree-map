@@ -28,6 +28,7 @@ from datetime import date
 import numpy as np
 import osmnx as ox
 import pandas as pd
+from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from hub_walk import SNAP_K, SOURCE_RADIUS_M, hub_stops, project_points, walk_times
@@ -87,8 +88,11 @@ def main() -> None:
     walks = StopWalks(G, node_index, si, sd / v0, "walk_s", TRANSFER_WALK_S, usable=usable)
 
     cats = load_categories()
+    global TO_LONLAT
+    TO_LONLAT = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     rows, last_rows, app = [], [], {"region": region.name, "date": str(args.date), "budget_min": args.budget,
-                                     "stay_min": args.stay, "grid_m": GRID_M, "crs": str(crs), "hubs": {}}
+                                     "stay_min": args.stay, "grid_m": GRID_M, "hours": APP_HOURS,
+                                     "categories": [{"id": c["id"], "name": c["name"]} for c in cats], "hubs": {}}
     for hub in region.hubs:
         print(f"[{hub}]")
         hs = hub_stops(region, hub)
@@ -118,7 +122,8 @@ def main() -> None:
         poi_tb = np.min(T_bike[poi_cand] + poi_snap_s * v0 / (args.bike_speed / 60.0), axis=1)
         poi_L = np.max(L[poi_cand] - poi_snap_s, axis=1)
 
-        app_hub = {"walk": grid(node_xy, T_walk), "bike": grid(node_xy, T_bike), "bus": {}, "latest": grid_latest(node_xy, L)}
+        hlon, hlat = float(hs["stop_lon"].mean()), float(hs["stop_lat"].mean())
+        app_hub = {"lon": round(hlon, 6), "lat": round(hlat, 6), "walk": grid(node_xy, T_walk), "bike": grid(node_xy, T_bike), "bus": {}, "latest": grid_latest(node_xy, L)}
         for h in hours:
             t0 = h * 3600
             arr = earliest_arrival(tt, walks, access, t0, budget)
@@ -140,6 +145,11 @@ def main() -> None:
                 for i in np.flatnonzero(sel):
                     last_rows.append(dict(hub=hub, category=pois["category"].iat[i], name=pois["name"].iat[i],
                                           minutes_from_hub=round(poi_t[i] / 60), latest_return=fmt_hm(poi_L[i]) if poi_L[i] < INF else "徒歩圏"))
+        sub = pd.DataFrame([r for r in rows if r["hub"] == hub])
+        app_hub["counts"] = {
+            mode: {str(h): {r.category: [int(r.reach), int(r.roundtrip)] for r in g.itertuples()} for h, g in sub[sub["mode"] == mode].groupby("hour")}
+            for mode in ("walk", "bus", "bike")
+        }
         app["hubs"][hub] = app_hub
 
     out = pd.DataFrame(rows)
@@ -152,25 +162,37 @@ def main() -> None:
     ad = ROOT / "app" / "data" / region.id
     ad.mkdir(parents=True, exist_ok=True)
     (ad / "reach.json").write_text(json.dumps(app, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    regions = sorted(p.parent.name for p in (ROOT / "app" / "data").glob("*/reach.json"))
+    (ROOT / "app" / "data" / "regions.json").write_text(json.dumps(regions, ensure_ascii=False), encoding="utf-8")
     print(md)
 
 
+TO_LONLAT: Transformer | None = None
+
+
+def cell_lonlat(gx: np.ndarray, gy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    lon, lat = TO_LONLAT.transform((gx + 0.5) * GRID_M, (gy + 0.5) * GRID_M)
+    return np.round(lon, 5), np.round(lat, 5)
+
+
 def grid(node_xy: np.ndarray, T: np.ndarray) -> list:
-    """到達できる点を GRID_M 四方の格子にまとめ、[格子x, 格子y, 分] の一覧にする。"""
+    """到達できる点を GRID_M 四方の格子にまとめ、[格子中心の経度, 緯度, 分] の一覧にする。"""
     ok = np.isfinite(T)
     if not ok.any():
         return []
     df = pd.DataFrame({"gx": (node_xy[ok, 0] // GRID_M).astype(int), "gy": (node_xy[ok, 1] // GRID_M).astype(int), "t": T[ok]})
     g = df.groupby(["gx", "gy"])["t"].min().reset_index()
-    return [[int(a), int(b), int(round(c / 60))] for a, b, c in g.itertuples(index=False)]
+    lon, lat = cell_lonlat(g["gx"].to_numpy(), g["gy"].to_numpy())
+    return [[float(a), float(b), int(round(c / 60))] for a, b, c in zip(lon, lat, g["t"])]
 
 
 def grid_latest(node_xy: np.ndarray, L: np.ndarray) -> list:
-    """格子ごとの「起点へ戻れる最終出発時刻」[格子x, 格子y, 分（0時基準）]。徒歩で戻れる格子は -1。"""
+    """格子ごとの「起点へ戻れる最終出発時刻」[経度, 緯度, 分（0時基準）]。徒歩で戻れる格子は -1。"""
     ok = L > -INF
     df = pd.DataFrame({"gx": (node_xy[ok, 0] // GRID_M).astype(int), "gy": (node_xy[ok, 1] // GRID_M).astype(int), "L": L[ok]})
     g = df.groupby(["gx", "gy"])["L"].max().reset_index()
-    return [[int(a), int(b), -1 if not np.isfinite(c) else int(c // 60)] for a, b, c in g.itertuples(index=False)]
+    lon, lat = cell_lonlat(g["gx"].to_numpy(), g["gy"].to_numpy())
+    return [[float(a), float(b), -1 if not np.isfinite(c) else int(c // 60)] for a, b, c in zip(lon, lat, g["L"])]
 
 
 def summary(region, args, out: pd.DataFrame, cats: list) -> str:
