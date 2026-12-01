@@ -209,7 +209,7 @@ async function init() {
       source: "cells",
       paint: {
         "circle-color": ["get", "c"],
-        "circle-opacity": 0.62,
+        "circle-opacity": 0.78,
         // 150m 四方の格子が地図上でおおよそ隙間なく並ぶ半径
         "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 0.9, 18, 230],
       },
