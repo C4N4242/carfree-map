@@ -52,7 +52,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "results/${{ inputs.region }}" "app/data/${{ inputs.region }}"
+          git add "results/${{ inputs.region }}" "app/data"
           git diff --cached --quiet || git commit -m "結果: ${{ inputs.region }} 時刻別の行動範囲 (${{ inputs.date }})"
           git pull --rebase
           git push

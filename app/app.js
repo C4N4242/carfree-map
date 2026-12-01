@@ -1,0 +1,241 @@
+"use strict";
+
+const MIN_COLORS = ["#0b3c49", "#14606b", "#1f8a84", "#4fb0a3", "#8fd0c2", "#cdebe3"]; // 0–5, 5–10, …, 25–30 分
+const LATEST_CLASSES = [
+  { label: "歩いて戻れる", color: "#0b3c49", test: (m) => m < 0 },
+  { label: "22時以降も戻れる", color: "#1f8a84", test: (m) => m >= 22 * 60 },
+  { label: "21時台まで", color: "#8fd0c2", test: (m) => m >= 21 * 60 },
+  { label: "20時台まで", color: "#f2c46d", test: (m) => m >= 20 * 60 },
+  { label: "19時台まで", color: "#e98a4a", test: (m) => m >= 19 * 60 },
+  { label: "18時台以前", color: "#c0562a", test: () => true },
+];
+const DEFAULT_WEIGHTS = { medical: 3, grocery: 3, commercial: 2, convenience: 1, entertainment: 1, food: 1 };
+const MODE_LABEL = { walk: "徒歩", bus: "バス＋徒歩", bike: "自転車", latest: "バス＋徒歩" };
+
+const state = { data: null, hub: null, mode: "bus", hourIndex: 0, weights: loadWeights() };
+const $ = (id) => document.getElementById(id);
+
+function loadWeights() {
+  try {
+    return { ...DEFAULT_WEIGHTS, ...JSON.parse(localStorage.getItem("carfree-weights") || "{}") };
+  } catch {
+    return { ...DEFAULT_WEIGHTS };
+  }
+}
+function saveWeights() {
+  try { localStorage.setItem("carfree-weights", JSON.stringify(state.weights)); } catch { /* 保存できなくても動作は続ける */ }
+}
+
+async function loadData() {
+  const params = new URLSearchParams(location.search);
+  let region = params.get("region");
+  if (!region) {
+    const list = await fetch("data/regions.json").then((r) => (r.ok ? r.json() : []));
+    region = list[0];
+  }
+  if (!region) throw new Error("表示できる地域のデータがありません。");
+  const res = await fetch(`data/${encodeURIComponent(region)}/reach.json`);
+  if (!res.ok) throw new Error(`地域 ${region} のデータを読み込めませんでした。`);
+  return res.json();
+}
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: {
+    version: 8,
+    sources: {
+      pale: {
+        type: "raster",
+        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 18,
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> | 道路・施設 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      },
+    },
+    layers: [{ id: "pale", type: "raster", source: "pale" }],
+  },
+  center: [133.06, 35.46],
+  zoom: 12,
+  attributionControl: { compact: true },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+
+function cellsFor() {
+  const h = state.data.hubs[state.hub];
+  if (state.mode === "latest") return h.latest;
+  if (state.mode === "bus") return h.bus[String(state.data.hours[state.hourIndex])] || [];
+  return h[state.mode];
+}
+
+function colorFor(v) {
+  if (state.mode === "latest") return LATEST_CLASSES.find((c) => c.test(v)).color;
+  return MIN_COLORS[Math.min(MIN_COLORS.length - 1, Math.floor(v / 5))];
+}
+
+function renderMap() {
+  const features = cellsFor().map(([lon, lat, v]) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [lon, lat] },
+    properties: { c: colorFor(v) },
+  }));
+  map.getSource("cells").setData({ type: "FeatureCollection", features });
+  const h = state.data.hubs[state.hub];
+  map.getSource("hub").setData({ type: "Feature", geometry: { type: "Point", coordinates: [h.lon, h.lat] }, properties: {} });
+}
+
+function renderLegend() {
+  const items = state.mode === "latest"
+    ? LATEST_CLASSES.map((c) => [c.color, c.label])
+    : MIN_COLORS.map((c, i) => [c, `${i * 5}〜${i * 5 + 5}分`]);
+  $("legend").innerHTML = items.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("");
+}
+
+function countsNow() {
+  const h = state.data.hubs[state.hub];
+  const mode = state.mode === "latest" ? "bus" : state.mode;
+  const hour = mode === "bus" ? String(state.data.hours[state.hourIndex]) : Object.keys(h.counts[mode])[0];
+  return h.counts[mode][hour] || {};
+}
+
+function renderResult() {
+  const d = state.data;
+  const c = countsNow();
+  const hour = d.hours[state.hourIndex];
+  const total = d.categories.reduce((s, k) => s + (c[k.id] ? c[k.id][1] : 0), 0);
+  const score = d.categories.reduce((s, k) => s + (c[k.id] ? c[k.id][1] : 0) * (state.weights[k.id] ?? 1), 0);
+  if (state.mode === "latest") {
+    $("headline").innerHTML = `色の付いた場所から、バスと徒歩で<strong>${state.hub}</strong>へ戻れる最後の出発時刻`;
+    $("counts").innerHTML = "";
+    return;
+  }
+  const when = state.mode === "bus" ? `${hour}時に出て、` : "";
+  $("headline").innerHTML =
+    `${state.hub}から${MODE_LABEL[state.mode]}で${when}${d.budget_min}分以内に着き、${d.stay_min}分過ごして帰ってこられる施設` +
+    `<br><strong>${total.toLocaleString()}</strong> 件（車なし生活スコア ${score.toLocaleString()}）`;
+  $("counts").innerHTML = d.categories
+    .map((k) => `<li><small>${k.name}</small><b>${c[k.id] ? c[k.id][1] : 0}</b></li>`)
+    .join("");
+}
+
+function renderWeights() {
+  $("weights").innerHTML = state.data.categories
+    .map((k) => `<li><span>${k.name}</span><select data-cat="${k.id}" aria-label="${k.name}の重み">${[0, 1, 2, 3]
+      .map((w) => `<option value="${w}" ${state.weights[k.id] === w ? "selected" : ""}>${w}</option>`)
+      .join("")}</select></li>`)
+    .join("");
+}
+
+function render() {
+  $("time-row").hidden = state.mode !== "bus";
+  $("hour-label").textContent = `${state.data.hours[state.hourIndex]}:00`;
+  document.querySelectorAll("#modes button").forEach((b) => {
+    const on = b.dataset.mode === state.mode;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", on);
+    b.setAttribute("role", "radio");
+  });
+  renderLegend();
+  renderMap();
+  renderResult();
+}
+
+function nearestHub(lon, lat) {
+  let best = null;
+  let bestD = Infinity;
+  for (const [name, h] of Object.entries(state.data.hubs)) {
+    const dx = (h.lon - lon) * Math.cos((lat * Math.PI) / 180);
+    const dy = h.lat - lat;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = name; }
+  }
+  return best;
+}
+
+function selectHub(name, fly = true) {
+  state.hub = name;
+  $("hub").value = name;
+  const h = state.data.hubs[name];
+  if (fly) map.flyTo({ center: [h.lon, h.lat], zoom: 13 });
+  render();
+}
+
+async function init() {
+  try {
+    state.data = await loadData();
+  } catch (e) {
+    $("headline").textContent = e.message;
+    return;
+  }
+  const d = state.data;
+  $("region-name").textContent = `${d.region}（${d.date} の時刻表）`;
+  $("note").textContent =
+    `施設は OpenStreetMap に登録されたもの。徒歩は道路網と坂、バスは時刻表どおりの乗り継ぎ、帰りは最終便から計算しています。`;
+  $("hub").innerHTML = Object.keys(d.hubs).map((n) => `<option>${n}</option>`).join("");
+  const hourSlider = $("hour");
+  hourSlider.max = d.hours.length - 1;
+  state.hourIndex = Math.max(0, d.hours.indexOf(12));
+  hourSlider.value = state.hourIndex;
+  renderWeights();
+
+  $("hub").addEventListener("change", (e) => selectHub(e.target.value));
+  hourSlider.addEventListener("input", (e) => { state.hourIndex = Number(e.target.value); render(); });
+  $("modes").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state.mode = b.dataset.mode;
+    render();
+  });
+  $("weights").addEventListener("change", (e) => {
+    const s = e.target.closest("select");
+    if (!s) return;
+    state.weights[s.dataset.cat] = Number(s.value);
+    saveWeights();
+    renderResult();
+  });
+  $("locate").addEventListener("click", () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => selectHub(nearestHub(p.coords.longitude, p.coords.latitude)),
+      () => { $("note").textContent = "現在地を取得できませんでした。起点を選んでください。"; },
+      { enableHighAccuracy: false, timeout: 8000 },
+    );
+  });
+
+  const start = () => {
+    map.addSource("cells", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({
+      id: "cells",
+      type: "circle",
+      source: "cells",
+      paint: {
+        "circle-color": ["get", "c"],
+        "circle-opacity": 0.62,
+        // 150m 四方の格子が地図上でおおよそ隙間なく並ぶ半径
+        "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 0.9, 18, 230],
+      },
+    });
+    map.addSource("hub", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({
+      id: "hub",
+      type: "circle",
+      source: "hub",
+      paint: { "circle-radius": 8, "circle-color": "#ffffff", "circle-stroke-color": "#c0562a", "circle-stroke-width": 4 },
+    });
+    const params = new URLSearchParams(location.search);
+    if (params.get("mode")) state.mode = params.get("mode");
+    if (params.get("hour") && d.hours.includes(Number(params.get("hour")))) state.hourIndex = d.hours.indexOf(Number(params.get("hour")));
+    hourSlider.value = state.hourIndex;
+    const first = params.get("hub") && d.hubs[params.get("hub")] ? params.get("hub") : Object.keys(d.hubs)[0];
+    const zoom = Number(params.get("zoom")) || 13;
+    const h = d.hubs[first];
+    map.jumpTo({ center: [h.lon, h.lat], zoom });
+    selectHub(first, false);
+    document.body.dataset.ready = "1";
+  };
+  if (map.isStyleLoaded()) start(); else map.on("load", start);
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+init();

@@ -35,6 +35,15 @@ GTFS（GTFS-JP を含む）と地図データがあれば、どの地域にも�
 
 手順3では、起点を各時刻に出発し、所要30分以内に着いて60分過ごし、起点へ戻れる施設の数を、徒歩・徒歩+公共交通・自転車で比べる。公共交通は Connection Scan Algorithm で時刻表どおりに乗り継ぎ、帰りは同じ方法を逆向きに適用して「戻れる最終出発時刻」を求める。
 
+## アプリ
+
+`app/` は静的ファイルだけで動く PWA。`app/data/<地域id>/reach.json`（手順3の出力）を読み込み、起点・移動手段・出発時刻ごとの到達範囲と施設数、帰りの最終時刻を地図に表示する。背景地図は地理院タイル（淡色地図）。
+
+- ローカルで確認: `python -m http.server --directory app` → http://localhost:8000/
+- URL で表示条件を指定できる: `?region=<地域id>&hub=<起点名>&mode=walk|bus|bike|latest&hour=12&zoom=13`
+- 公開: **deploy app** ワークフローで GitHub Pages に配置する
+- 画像: **screenshots** ワークフローでアプリ画面と地図画像を `results/<地域id>/figures/` に保存する
+
 ## 地域の追加
 
 1. `regions/example.toml` を参考に `regions/<地域id>.toml` を作る。
