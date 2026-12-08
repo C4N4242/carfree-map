@@ -36,6 +36,7 @@ async def shoot(region_id: str, hub: str, out_dir, port: int) -> None:
         ("phone_latest", PHONE, {"mode": "latest", "zoom": 12.3}, False),
         ("phone_bike", PHONE, {"mode": "bike", "zoom": 11.6}, False),
         ("map_walk", WIDE, {"mode": "walk", "zoom": 12.5}, True),
+        ("map_walk_pins", WIDE, {"mode": "walk", "zoom": 13.4, "pins": "grocery,medical,convenience"}, True),
         ("map_bus_12", WIDE, {"mode": "bus", "hour": 12, "zoom": 12.5}, True),
         ("map_bus_21", WIDE, {"mode": "bus", "hour": 21, "zoom": 12.5}, True),
         ("map_bus_22", WIDE, {"mode": "bus", "hour": 22, "zoom": 12.5}, True),
