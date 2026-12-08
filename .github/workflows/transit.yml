@@ -46,6 +46,8 @@ jobs:
         run: python pipeline/fetch_data.py --region "${{ inputs.region }}"
       - name: 時刻別の行動範囲を計算
         run: python pipeline/transit_reach.py --region "${{ inputs.region }}" --date "${{ inputs.date }}" --budget "${{ inputs.budget }}" --stay "${{ inputs.stay }}"
+      - name: アプリ用の等時線を作成
+        run: python pipeline/contours.py --region "${{ inputs.region }}"
       - name: 結果をジョブの概要に表示
         run: cat "results/${{ inputs.region }}/transit_summary_${{ inputs.date }}.md" >> "$GITHUB_STEP_SUMMARY"
       - name: 結果をコミット

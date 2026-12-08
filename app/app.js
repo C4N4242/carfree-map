@@ -14,7 +14,7 @@ const MODE_LABEL = { walk: "徒歩", bus: "バス＋徒歩", bike: "自転車", 
 
 const PIN_COLORS = { medical: "#d6336c", grocery: "#2f9e44", commercial: "#7048e8", convenience: "#f08c00", entertainment: "#1c7ed6", food: "#e8590c" };
 
-const state = { data: null, pois: [], hub: null, mode: "bus", hourIndex: 0, weights: loadWeights(), pinCats: new Set() };
+const state = { data: null, pois: [], contours: null, view: "iso", hub: null, mode: "bus", hourIndex: 0, weights: loadWeights(), pinCats: new Set() };
 const $ = (id) => document.getElementById(id);
 
 function loadWeights() {
@@ -39,6 +39,11 @@ async function loadData() {
   const res = await fetch(`data/${encodeURIComponent(region)}/reach.json`);
   if (!res.ok) throw new Error(`地域 ${region} のデータを読み込めませんでした。`);
   const data = await res.json();
+  // 等時線（なければ格子で表示する）
+  try {
+    const cr = await fetch(`data/${encodeURIComponent(region)}/contours.json`);
+    state.contours = cr.ok ? await cr.json() : null;
+  } catch { state.contours = null; }
   // 施設の一覧（なくてもアプリは動く）
   try {
     const pr = await fetch(`data/${encodeURIComponent(region)}/pois.json`);
@@ -73,6 +78,36 @@ function cellsFor() {
   if (state.mode === "latest") return h.latest;
   if (state.mode === "bus") return h.bus[String(state.data.hours[state.hourIndex])] || [];
   return h[state.mode];
+}
+
+function isoFor() {
+  const h = state.contours && state.contours.hubs[state.hub];
+  if (!h) return [];
+  if (state.mode === "latest") return h.latest;
+  if (state.mode === "bus") return h.bus[String(state.data.hours[state.hourIndex])] || [];
+  return h[state.mode];
+}
+
+function isoColor(t) {
+  if (state.mode === "latest") {
+    if (t >= 9000) return LATEST_CLASSES[0].color;
+    return LATEST_CLASSES[Math.min(5, Math.max(1, 5 - Math.round((t - 18 * 60) / 60)))].color;
+  }
+  return MIN_COLORS[Math.min(MIN_COLORS.length - 1, Math.max(0, t / 5 - 1))];
+}
+
+function renderIso() {
+  // 面は広い範囲から順に重ねる（中心ほど濃くなる）
+  const sets = [...isoFor()].sort((a, b) => (state.mode === "latest" ? a.t - b.t : b.t - a.t));
+  const fills = [];
+  const lines = [];
+  for (const s of sets) {
+    const c = isoColor(s.t);
+    for (const ring of s.fill) fills.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { c } });
+    for (const seg of s.line) lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: seg }, properties: { c } });
+  }
+  map.getSource("iso-fill").setData({ type: "FeatureCollection", features: fills });
+  map.getSource("iso-line").setData({ type: "FeatureCollection", features: lines });
 }
 
 function colorFor(v) {
@@ -199,7 +234,13 @@ function render() {
     b.setAttribute("role", "radio");
   });
   renderLegend();
+  const iso = state.view === "iso" && state.contours;
+  map.setLayoutProperty("cells", "visibility", iso ? "none" : "visible");
+  map.setLayoutProperty("iso-fill", "visibility", iso ? "visible" : "none");
+  map.setLayoutProperty("iso-line", "visibility", iso ? "visible" : "none");
+  document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
   renderMap();
+  renderIso();
   renderPins();
   renderResult();
 }
@@ -242,6 +283,12 @@ async function init() {
   hourSlider.value = state.hourIndex;
   renderWeights();
   if (state.pois.length) renderPinChips(); else $("pin-box").hidden = true;
+  $("views").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state.view = b.dataset.view;
+    render();
+  });
   $("pin-cats").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -288,6 +335,11 @@ async function init() {
         "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 0.9, 18, 230],
       },
     });
+    map.addSource("iso-fill", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "iso-fill", type: "fill", source: "iso-fill", paint: { "fill-color": ["get", "c"], "fill-opacity": 0.16 } }, "cells");
+    map.addSource("iso-line", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "iso-line", type: "line", source: "iso-line", layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 15, 2.5], "line-opacity": 0.95 } }, "cells");
     map.addSource("pins", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({
       id: "pins",
@@ -322,6 +374,8 @@ async function init() {
     });
     const params = new URLSearchParams(location.search);
     for (const c of (params.get("pins") || "").split(",").filter(Boolean)) state.pinCats.add(c);
+    if (params.get("view") === "grid" || !state.contours) state.view = "grid";
+    if (!state.contours) $("views").hidden = true;
     if (state.pois.length) renderPinChips();
     if (params.get("mode")) state.mode = params.get("mode");
     if (params.get("hour") && d.hours.includes(Number(params.get("hour")))) state.hourIndex = d.hours.indexOf(Number(params.get("hour")));
