@@ -162,6 +162,10 @@ def main() -> None:
     ad = ROOT / "app" / "data" / region.id
     ad.mkdir(parents=True, exist_ok=True)
     (ad / "reach.json").write_text(json.dumps(app, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # 施設の一覧 [分類, 名前, 緯度, 経度]（アプリのピン表示用）
+    poi_rows = [[c, n if isinstance(n, str) else "", round(float(a), 6), round(float(o), 6)]
+                for c, n, a, o in pois[["category", "name", "lat", "lon"]].itertuples(index=False)]
+    (ad / "pois.json").write_text(json.dumps(poi_rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     regions = sorted(p.parent.name for p in (ROOT / "app" / "data").glob("*/reach.json"))
     (ROOT / "app" / "data" / "regions.json").write_text(json.dumps(regions, ensure_ascii=False), encoding="utf-8")
     print(md)
