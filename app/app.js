@@ -12,7 +12,9 @@ const LATEST_CLASSES = [
 const DEFAULT_WEIGHTS = { medical: 3, grocery: 3, commercial: 2, convenience: 1, entertainment: 1, food: 1 };
 const MODE_LABEL = { walk: "徒歩", bus: "バス＋徒歩", bike: "自転車", latest: "バス＋徒歩" };
 
-const state = { data: null, hub: null, mode: "bus", hourIndex: 0, weights: loadWeights() };
+const PIN_COLORS = { medical: "#d6336c", grocery: "#2f9e44", commercial: "#7048e8", convenience: "#f08c00", entertainment: "#1c7ed6", food: "#e8590c" };
+
+const state = { data: null, pois: [], hub: null, mode: "bus", hourIndex: 0, weights: loadWeights(), pinCats: new Set() };
 const $ = (id) => document.getElementById(id);
 
 function loadWeights() {
@@ -36,7 +38,13 @@ async function loadData() {
   if (!region) throw new Error("表示できる地域のデータがありません。");
   const res = await fetch(`data/${encodeURIComponent(region)}/reach.json`);
   if (!res.ok) throw new Error(`地域 ${region} のデータを読み込めませんでした。`);
-  return res.json();
+  const data = await res.json();
+  // 施設の一覧（なくてもアプリは動く）
+  try {
+    const pr = await fetch(`data/${encodeURIComponent(region)}/pois.json`);
+    state.pois = pr.ok ? await pr.json() : [];
+  } catch { state.pois = []; }
+  return data;
 }
 
 const map = new maplibregl.Map({
@@ -81,6 +89,62 @@ function renderMap() {
   map.getSource("cells").setData({ type: "FeatureCollection", features });
   const h = state.data.hubs[state.hub];
   map.getSource("hub").setData({ type: "Feature", geometry: { type: "Point", coordinates: [h.lon, h.lat] }, properties: {} });
+}
+
+// 表示中の格子（150m 四方）に入っている施設を探す。格子の中心から約110m以内を同じ格子とみなす
+function poisInCells(cells) {
+  const bins = new Map();
+  const key = (lon, lat) => `${Math.round(lon * 500)},${Math.round(lat * 500)}`;
+  for (const [lon, lat, v] of cells) {
+    const k = key(lon, lat);
+    if (!bins.has(k)) bins.set(k, []);
+    bins.get(k).push([lon, lat, v]);
+  }
+  const out = [];
+  for (const p of state.pois) {
+    if (!state.pinCats.has(p[0])) continue;
+    const bx = Math.round(p[3] * 500);
+    const by = Math.round(p[2] * 500);
+    let best = null;
+    let bestD = 110;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const [lon, lat, v] of bins.get(`${bx + dx},${by + dy}`) || []) {
+          const d = Math.hypot((lon - p[3]) * 90800, (lat - p[2]) * 111000);
+          if (d < bestD) { bestD = d; best = v; }
+        }
+      }
+    }
+    if (best !== null) out.push({ p, v: best });
+  }
+  return out;
+}
+
+function valueLabel(v) {
+  if (state.mode === "latest") return v < 0 ? "歩いて戻れる" : `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")} までに出れば戻れる`;
+  return `${state.hub}から約${v}分`;
+}
+
+function renderPins() {
+  const found = state.pinCats.size ? poisInCells(cellsFor()) : [];
+  map.getSource("pins").setData({
+    type: "FeatureCollection",
+    features: found.map(({ p, v }) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [p[3], p[2]] },
+      properties: { c: PIN_COLORS[p[0]] || "#333", name: p[1] || "（名前なし）", info: valueLabel(v) },
+    })),
+  });
+  const names = Object.fromEntries(state.data.categories.map((k) => [k.id, k.name]));
+  $("pin-count").textContent = state.pinCats.size
+    ? `範囲内の${[...state.pinCats].map((c) => names[c]).join("・")}：${found.length}件（ピンを押すと名前を表示）`
+    : "分類を選ぶと、範囲内の施設にピンを立てます";
+}
+
+function renderPinChips() {
+  $("pin-cats").innerHTML = state.data.categories
+    .map((k) => `<button type="button" class="chip ${state.pinCats.has(k.id) ? "on" : ""}" data-cat="${k.id}" aria-pressed="${state.pinCats.has(k.id)}"><i style="background:${PIN_COLORS[k.id]}"></i>${k.name}</button>`)
+    .join("");
 }
 
 function renderLegend() {
@@ -136,6 +200,7 @@ function render() {
   });
   renderLegend();
   renderMap();
+  renderPins();
   renderResult();
 }
 
@@ -176,6 +241,15 @@ async function init() {
   state.hourIndex = Math.max(0, d.hours.indexOf(12));
   hourSlider.value = state.hourIndex;
   renderWeights();
+  if (state.pois.length) renderPinChips(); else $("pin-box").hidden = true;
+  $("pin-cats").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const c = b.dataset.cat;
+    if (state.pinCats.has(c)) state.pinCats.delete(c); else state.pinCats.add(c);
+    renderPinChips();
+    renderPins();
+  });
 
   $("hub").addEventListener("change", (e) => selectHub(e.target.value));
   hourSlider.addEventListener("input", (e) => { state.hourIndex = Number(e.target.value); render(); });
@@ -214,6 +288,31 @@ async function init() {
         "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 0.9, 18, 230],
       },
     });
+    map.addSource("pins", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({
+      id: "pins",
+      type: "circle",
+      source: "pins",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 4, 15, 8],
+        "circle-color": ["get", "c"],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2,
+      },
+    });
+    const popup = new maplibregl.Popup({ closeButton: true, maxWidth: "260px" });
+    map.on("click", "pins", (e) => {
+      const f = e.features[0];
+      const name = document.createElement("strong");
+      name.textContent = f.properties.name;
+      const info = document.createElement("div");
+      info.textContent = f.properties.info;
+      const box = document.createElement("div");
+      box.append(name, info);
+      popup.setLngLat(f.geometry.coordinates).setDOMContent(box).addTo(map);
+    });
+    map.on("mouseenter", "pins", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "pins", () => { map.getCanvas().style.cursor = ""; });
     map.addSource("hub", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({
       id: "hub",
@@ -222,6 +321,8 @@ async function init() {
       paint: { "circle-radius": 8, "circle-color": "#ffffff", "circle-stroke-color": "#c0562a", "circle-stroke-width": 4 },
     });
     const params = new URLSearchParams(location.search);
+    for (const c of (params.get("pins") || "").split(",").filter(Boolean)) state.pinCats.add(c);
+    if (state.pois.length) renderPinChips();
     if (params.get("mode")) state.mode = params.get("mode");
     if (params.get("hour") && d.hours.includes(Number(params.get("hour")))) state.hourIndex = d.hours.indexOf(Number(params.get("hour")));
     hourSlider.value = state.hourIndex;

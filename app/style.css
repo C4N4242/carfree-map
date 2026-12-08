@@ -67,3 +67,10 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
   #map { min-height: 0; }
   .panel { width: 380px; max-height: none; border-top: 0; border-left: 1px solid var(--line); }
 }
+
+.pin-box { margin: 0.2rem 0 0.4rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.6rem; border-color: #b9c4c9; color: var(--ink); font-size: 0.9rem; }
+.chip i { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.maplibregl-popup-content { font-size: 0.9rem; }
