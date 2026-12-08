@@ -5,3 +5,4 @@ scipy>=1.11
 pillow>=10
 osmnx>=2.0,<3
 pyproj>=3.6
+matplotlib>=3.8
